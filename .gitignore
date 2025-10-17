@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+
+# Node / web tooling
+node_modules/
+dist/
+build/
+coverage/
+.tmp/
+.temp/
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# Java build artifacts
+*.class
+*.jar
+*.war
+
+# IDE configurations
+.idea/
+.vscode/
+*.iml
+
+# Misc
+Thumbs.db
