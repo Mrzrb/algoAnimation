@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Voxel Earth & Moon Orbit</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        background: radial-gradient(circle at 20% 20%, #0b1155, #01020f 60%);
+        color: #f0f4ff;
+        overflow: hidden;
+      }
+
+      canvas {
+        display: block;
+      }
+
+      .info {
+        position: fixed;
+        top: 1.2rem;
+        left: 1.2rem;
+        padding: 0.75rem 1rem;
+        border-radius: 0.75rem;
+        background: rgba(5, 11, 35, 0.72);
+        border: 1px solid rgba(87, 132, 255, 0.35);
+        box-shadow: 0 12px 32px rgba(10, 20, 60, 0.35);
+        backdrop-filter: blur(10px);
+        line-height: 1.45;
+      }
+
+      .info strong {
+        display: block;
+        font-size: 0.95rem;
+        letter-spacing: 0.02em;
+      }
+
+      .info span {
+        display: block;
+        font-size: 0.75rem;
+        opacity: 0.8;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="info">
+      <strong>Voxel Earth &amp; Moon System</strong>
+      <span>Loading simulation…</span>
+    </div>
+
+    <script type="module">
+      import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.158/build/three.module.js";
+      import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.158/examples/jsm/controls/OrbitControls.js";
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      document.body.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050816);
+
+      const camera = new THREE.PerspectiveCamera(
+        50,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        220
+      );
+      camera.position.set(20, 12, 20);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.minDistance = 10;
+      controls.maxDistance = 80;
+      controls.target.set(0, 0, 0);
+      controls.update();
+
+      const ambientLight = new THREE.AmbientLight(0x6c7aad, 0.65);
+      scene.add(ambientLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfdfdfb, 1.45);
+      sunLight.position.set(28, 22, 12);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.set(2048, 2048);
+      sunLight.shadow.camera.near = 10;
+      sunLight.shadow.camera.far = 120;
+      scene.add(sunLight);
+
+      // Soft rim light to highlight the Earth's silhouette.
+      const rimLight = new THREE.DirectionalLight(0x3d6bff, 0.35);
+      rimLight.position.set(-18, -12, -25);
+      scene.add(rimLight);
+
+      // Create a subtle star field background.
+      (function createStarField() {
+        const starGeometry = new THREE.BufferGeometry();
+        const STAR_COUNT = 2200;
+        const positions = new Float32Array(STAR_COUNT * 3);
+
+        for (let i = 0; i < STAR_COUNT; i++) {
+          const radius = THREE.MathUtils.randFloat(80, 180);
+          const theta = THREE.MathUtils.randFloat(0, Math.PI * 2);
+          const phi = THREE.MathUtils.randFloat(0, Math.PI);
+
+          const x = radius * Math.sin(phi) * Math.cos(theta);
+          const y = radius * Math.cos(phi);
+          const z = radius * Math.sin(phi) * Math.sin(theta);
+
+          positions[i * 3] = x;
+          positions[i * 3 + 1] = y;
+          positions[i * 3 + 2] = z;
+        }
+
+        starGeometry.setAttribute(
+          "position",
+          new THREE.BufferAttribute(positions, 3)
+        );
+
+        const starMaterial = new THREE.PointsMaterial({
+          size: 0.65,
+          sizeAttenuation: true,
+          color: 0xbdd4ff,
+          transparent: true,
+          opacity: 0.85,
+        });
+
+        const stars = new THREE.Points(starGeometry, starMaterial);
+        scene.add(stars);
+      })();
+
+      const EARTH_RADIUS = 5.2;
+      const LATITUDE_STEPS = 64;
+      const LONGITUDE_STEPS = 128;
+      const VOXEL_SIZE = 0.32;
+
+      const voxelGeometry = new THREE.BoxGeometry(VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE);
+      const voxelMaterial = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.85,
+        metalness: 0.05,
+        flatShading: true,
+      });
+
+      // Build a voxelised Earth surface via instancing for performance.
+      const voxelCount = LATITUDE_STEPS * LONGITUDE_STEPS;
+      const earthVoxels = new THREE.InstancedMesh(voxelGeometry, voxelMaterial, voxelCount);
+      earthVoxels.castShadow = true;
+      earthVoxels.receiveShadow = true;
+      const instanceDummy = new THREE.Object3D();
+      const instanceColor = new THREE.Color();
+
+      const landHueLow = 0.17;
+      const landHueHigh = 0.11;
+      const oceanHue = 0.58;
+
+      const pseudoHeight = (lat, lon) => {
+        const continental = Math.sin(lat * 3.75) + Math.cos(lon * 2.95);
+        const ridge = Math.abs(Math.sin(lat * 5.1) * Math.cos(lon * 4.7));
+        const detail = Math.sin(lat * 11.4 + lon * 6.2) * 0.35;
+        const polar = Math.exp(-Math.pow(lat / 1.45, 6)) * 0.35;
+        return continental * 0.22 + ridge * 0.08 + detail * 0.06 + polar - 0.18;
+      };
+
+      let instanceIndex = 0;
+      for (let latIndex = 0; latIndex < LATITUDE_STEPS; latIndex++) {
+        const latRatio = latIndex / (LATITUDE_STEPS - 1);
+        const latitude = latRatio * Math.PI - Math.PI / 2;
+        const cosLat = Math.cos(latitude);
+        const sinLat = Math.sin(latitude);
+
+        for (let lonIndex = 0; lonIndex < LONGITUDE_STEPS; lonIndex++) {
+          const lonRatio = lonIndex / LONGITUDE_STEPS;
+          const longitude = lonRatio * Math.PI * 2 - Math.PI;
+
+          const normalX = cosLat * Math.cos(longitude);
+          const normalY = sinLat;
+          const normalZ = cosLat * Math.sin(longitude);
+
+          const elevation = pseudoHeight(latitude, longitude);
+          const altitude = THREE.MathUtils.lerp(0.15, 0.45, THREE.MathUtils.clamp((elevation + 0.35) / 0.9, 0, 1));
+
+          instanceDummy.position.set(normalX, normalY, normalZ).multiplyScalar(EARTH_RADIUS + altitude * 0.6);
+          instanceDummy.lookAt(instanceDummy.position.clone().multiplyScalar(1.12));
+          const scale = 0.78 + altitude * 0.9;
+          instanceDummy.scale.setScalar(scale);
+          instanceDummy.updateMatrix();
+          earthVoxels.setMatrixAt(instanceIndex, instanceDummy.matrix);
+
+          if (elevation > 0.02) {
+            const hue = THREE.MathUtils.lerp(landHueLow, landHueHigh, THREE.MathUtils.clamp((elevation - 0.02) / 0.35, 0, 1));
+            const lightness = 0.35 + Math.min(0.18, elevation * 0.28);
+            instanceColor.setHSL(hue, 0.68, lightness);
+          } else {
+            const depth = THREE.MathUtils.clamp((0.05 - elevation) * 3.5, 0, 1);
+            const lightness = 0.3 - depth * 0.18;
+            instanceColor.setHSL(oceanHue, 0.78, lightness);
+          }
+
+          earthVoxels.setColorAt(instanceIndex, instanceColor);
+          instanceIndex++;
+        }
+      }
+
+      earthVoxels.instanceMatrix.needsUpdate = true;
+      if (earthVoxels.instanceColor) {
+        earthVoxels.instanceColor.needsUpdate = true;
+      }
+
+      const earthSpin = new THREE.Group();
+      earthSpin.add(earthVoxels);
+
+      const earthTilt = new THREE.Group();
+      earthTilt.rotation.z = THREE.MathUtils.degToRad(23.5);
+      earthTilt.add(earthSpin);
+      scene.add(earthTilt);
+
+      const atmosphere = new THREE.Mesh(
+        new THREE.SphereGeometry(EARTH_RADIUS + 0.6, 48, 48),
+        new THREE.MeshPhongMaterial({
+          color: 0x5ea6ff,
+          transparent: true,
+          opacity: 0.07,
+          side: THREE.BackSide,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      earthSpin.add(atmosphere);
+
+      const EARTH_ROTATION_PERIOD = 24 * 60 * 60;
+      const MOON_ORBIT_PERIOD = 27.321661 * EARTH_ROTATION_PERIOD;
+      const SIMULATED_DAY_SECONDS = 12;
+      const TIME_SCALE = EARTH_ROTATION_PERIOD / SIMULATED_DAY_SECONDS;
+      const EARTH_SPIN_RATE = ((Math.PI * 2) / EARTH_ROTATION_PERIOD) * TIME_SCALE;
+      const MOON_ORBIT_RATE = ((Math.PI * 2) / MOON_ORBIT_PERIOD) * TIME_SCALE;
+
+      const MOON_ORBIT_A = 16.5;
+      const MOON_ECCENTRICITY = 0.0549;
+      const MOON_ORBIT_B = MOON_ORBIT_A * Math.sqrt(1 - MOON_ECCENTRICITY ** 2);
+      const MOON_FOCUS_OFFSET = Math.sqrt(
+        Math.max(0, MOON_ORBIT_A ** 2 - MOON_ORBIT_B ** 2)
+      );
+
+      const moonGroup = new THREE.Group();
+      moonGroup.rotation.x = THREE.MathUtils.degToRad(5.145);
+      moonGroup.rotation.y = THREE.MathUtils.degToRad(12);
+      scene.add(moonGroup);
+
+      const moonGeometry = new THREE.IcosahedronGeometry(1.45, 1);
+      const moonMaterial = new THREE.MeshStandardMaterial({
+        color: 0xd8dae5,
+        roughness: 0.95,
+        metalness: 0.02,
+        flatShading: true,
+      });
+      const moon = new THREE.Mesh(moonGeometry, moonMaterial);
+      moon.castShadow = true;
+      moon.receiveShadow = true;
+      moonGroup.add(moon);
+
+      const orbitCurve = new THREE.EllipseCurve(0, 0, MOON_ORBIT_A, MOON_ORBIT_B, 0, Math.PI * 2, false, 0);
+      const orbitPoints = orbitCurve.getSpacedPoints(256).map((point) => {
+        return new THREE.Vector3(point.x - MOON_FOCUS_OFFSET, 0, point.y);
+      });
+      const orbitGeometry = new THREE.BufferGeometry().setFromPoints(orbitPoints);
+      const orbitMaterial = new THREE.LineDashedMaterial({
+        color: 0x90a4ff,
+        dashSize: 1.2,
+        gapSize: 0.8,
+        opacity: 0.85,
+        transparent: true,
+      });
+      const orbitPath = new THREE.LineLoop(orbitGeometry, orbitMaterial);
+      orbitPath.computeLineDistances();
+      moonGroup.add(orbitPath);
+
+      const infoPanel = document.querySelector(".info span");
+      let moonAngle = 0;
+      let simulatedSeconds = 0;
+      let infoAccumulator = 0;
+
+      const clock = new THREE.Clock();
+
+      function animate() {
+        const delta = clock.getDelta();
+        const scaledDelta = delta * TIME_SCALE;
+
+        simulatedSeconds += scaledDelta;
+        infoAccumulator += delta;
+
+        earthSpin.rotation.y += EARTH_SPIN_RATE * delta;
+        atmosphere.rotation.y += EARTH_SPIN_RATE * delta * 0.8;
+
+        moonAngle = (moonAngle + MOON_ORBIT_RATE * delta) % (Math.PI * 2);
+        const moonX = Math.cos(moonAngle) * MOON_ORBIT_A - MOON_FOCUS_OFFSET;
+        const moonZ = Math.sin(moonAngle) * MOON_ORBIT_B;
+        moon.position.set(moonX, 0, moonZ);
+        moon.lookAt(0, 0, 0);
+
+        if (infoAccumulator > 0.25 && infoPanel) {
+          const totalDays = simulatedSeconds / EARTH_ROTATION_PERIOD;
+          const orbitDuration = (MOON_ORBIT_PERIOD / TIME_SCALE).toFixed(1);
+          infoPanel.innerHTML = `1 day = ${SIMULATED_DAY_SECONDS}s · 1 lunar orbit ≈ ${orbitDuration}s<br />Simulated time: ${totalDays.toFixed(2)} days`;
+          infoAccumulator = 0;
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      renderer.setAnimationLoop(animate);
+
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    </script>
+  </body>
+</html>
